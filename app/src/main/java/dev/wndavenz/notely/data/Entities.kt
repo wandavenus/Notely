@@ -1,9 +1,10 @@
 package dev.wndavenz.notely.data
 
-import androidx.room.ColumnInfo
-import androidx.room.Entity
-import androidx.room.Index
-import androidx.room.PrimaryKey
+import androidx.room3.ColumnInfo
+import androidx.room3.Entity
+import androidx.room3.Fts5
+import androidx.room3.Index
+import androidx.room3.PrimaryKey
 
 /** Folder catatan. Folder pertama (id terkecil) adalah folder bawaan "Catatan". */
 @Entity(tableName = "folders")
@@ -28,6 +29,17 @@ data class NoteEntity(
     val deletedAt: Long? = null,
     /** Catatan rahasia (brankas): tersembunyi dari semua daftar biasa. */
     @ColumnInfo(defaultValue = "0") val secret: Boolean = false,
+)
+
+/**
+ * Indeks pencarian teks penuh FTS5 (fitur Room 3) untuk isi catatan.
+ * Isinya tersinkron otomatis dari [NoteEntity] lewat trigger yang dibuat
+ * Room (contentEntity), jadi tidak pernah ditulis manual.
+ */
+@Fts5(contentEntity = NoteEntity::class)
+@Entity(tableName = "notes_fts")
+data class NoteFts(
+    val body: String,
 )
 
 /** Folder beserta jumlah catatan aktif (bukan sampah) di dalamnya. */

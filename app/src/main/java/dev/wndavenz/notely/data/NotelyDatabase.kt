@@ -1,15 +1,18 @@
 package dev.wndavenz.notely.data
 
 import android.content.Context
-import androidx.room.Database
-import androidx.room.Room
-import androidx.room.RoomDatabase
-import androidx.room.migration.Migration
-import androidx.sqlite.db.SupportSQLiteDatabase
+import androidx.room3.Database
+import androidx.room3.Room
+import androidx.room3.RoomDatabase
+import androidx.room3.migration.Migration
+import androidx.sqlite.SQLiteConnection
+import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+import androidx.sqlite.execSQL
+import kotlinx.coroutines.Dispatchers
 
 @Database(
-    entities = [FolderEntity::class, NoteEntity::class],
-    version = 2,
+    entities = [FolderEntity::class, NoteEntity::class, NoteFts::class],
+    version = 3,
     exportSchema = true,
 )
 abstract class NotelyDatabase : RoomDatabase() {
@@ -22,9 +25,35 @@ abstract class NotelyDatabase : RoomDatabase() {
 
         /** v2: kolom secret untuk brankas catatan rahasia. */
         private val MIGRATION_1_2 = object : Migration(1, 2) {
-            override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL(
+            override suspend fun migrate(connection: SQLiteConnection) {
+                connection.execSQL(
                     "ALTER TABLE notes ADD COLUMN secret INTEGER NOT NULL DEFAULT 0",
+                )
+            }
+        }
+
+        /**
+         * v3: tabel indeks FTS5 untuk pencarian teks penuh. Pernyataan
+         * CREATE + trigger sinkronisasi meniru persis yang dibuat Room
+         * untuk pemasangan baru; 'rebuild' mengisi indeks dari isi lama.
+         */
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override suspend fun migrate(connection: SQLiteConnection) {
+                connection.execSQL(
+                    "CREATE VIRTUAL TABLE IF NOT EXISTS `notes_fts` USING FTS5(`body`, tokenize=`unicode61`, content=`notes`)",
+                )
+                connection.execSQL("INSERT INTO notes_fts(notes_fts) VALUES('rebuild')")
+                connection.execSQL(
+                    "CREATE TRIGGER IF NOT EXISTS room_fts_content_sync_notes_fts_BEFORE_UPDATE BEFORE UPDATE ON `notes` BEGIN DELETE FROM `notes_fts` WHERE `rowid`=OLD.`rowid`; END",
+                )
+                connection.execSQL(
+                    "CREATE TRIGGER IF NOT EXISTS room_fts_content_sync_notes_fts_BEFORE_DELETE BEFORE DELETE ON `notes` BEGIN DELETE FROM `notes_fts` WHERE `rowid`=OLD.`rowid`; END",
+                )
+                connection.execSQL(
+                    "CREATE TRIGGER IF NOT EXISTS room_fts_content_sync_notes_fts_AFTER_UPDATE AFTER UPDATE ON `notes` BEGIN INSERT INTO `notes_fts`(`rowid`, `body`) VALUES (NEW.`rowid`, NEW.`body`); END",
+                )
+                connection.execSQL(
+                    "CREATE TRIGGER IF NOT EXISTS room_fts_content_sync_notes_fts_AFTER_INSERT AFTER INSERT ON `notes` BEGIN INSERT INTO `notes_fts`(`rowid`, `body`) VALUES (NEW.`rowid`, NEW.`body`); END",
                 )
             }
         }
@@ -43,22 +72,24 @@ abstract class NotelyDatabase : RoomDatabase() {
                 context.applicationContext,
                 NotelyDatabase::class.java,
                 "notely.db",
-            ).addMigrations(MIGRATION_1_2).addCallback(object : Callback() {
-                override fun onCreate(db: SupportSQLiteDatabase) {
-                    super.onCreate(db)
-                    val now = System.currentTimeMillis()
-                    db.execSQL(
-                        "INSERT INTO folders (name, createdAt) VALUES ('Catatan', $now)",
-                    )
-                    db.execSQL(
-                        "INSERT INTO notes (folderId, body, pinned, createdAt, updatedAt) " +
-                            "VALUES (1, 'Selamat datang di Notely\n" +
-                            "Ketuk tombol pena di kanan bawah untuk membuat catatan baru. " +
-                            "Tekan lama sebuah catatan untuk menyematkan atau menghapusnya.', " +
-                            "1, $now, $now)",
-                    )
-                }
-            }).build()
+            ).setDriver(BundledSQLiteDriver())
+                .setQueryCoroutineContext(Dispatchers.IO)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3).addCallback(object : Callback() {
+                    override suspend fun onCreate(connection: SQLiteConnection) {
+                        super.onCreate(connection)
+                        val now = System.currentTimeMillis()
+                        connection.execSQL(
+                            "INSERT INTO folders (name, createdAt) VALUES ('Catatan', $now)",
+                        )
+                        connection.execSQL(
+                            "INSERT INTO notes (folderId, body, pinned, createdAt, updatedAt) " +
+                                "VALUES (1, 'Selamat datang di Notely\n" +
+                                "Ketuk tombol pena di kanan bawah untuk membuat catatan baru. " +
+                                "Tekan lama sebuah catatan untuk menyematkan atau menghapusnya.', " +
+                                "1, $now, $now)",
+                        )
+                    }
+                }).build()
         }
     }
 }

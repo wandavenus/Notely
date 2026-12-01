@@ -1,7 +1,8 @@
 package dev.wndavenz.notely.data
 
-import androidx.room.withTransaction
+import androidx.room3.withWriteTransaction
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 
 /**
  * Satu-satunya pintu akses data untuk lapisan UI.
@@ -26,7 +27,7 @@ class NotesRepository(private val database: NotelyDatabase) {
     suspend fun deleteFolder(folderId: Long) {
         val fallbackId = firstFolderId()
         if (fallbackId == folderId) return
-        database.withTransaction {
+        database.withWriteTransaction {
             noteDao.moveAllNotes(fromFolder = folderId, toFolder = fallbackId)
             folderDao.deleteById(folderId)
         }
@@ -43,7 +44,18 @@ class NotesRepository(private val database: NotelyDatabase) {
 
     fun trashCount(): Flow<Int> = noteDao.observeTrashCount()
 
-    fun searchNotes(query: String): Flow<List<NoteEntity>> = noteDao.search(query)
+    /**
+     * Pencarian teks penuh FTS5. Teks pengguna diubah jadi ekspresi MATCH:
+     * tiap kata dibersihkan dari karakter sintaks FTS lalu diberi akhiran *
+     * (cocok sebagai awalan kata), digabung AND — semua kata harus muncul.
+     */
+    fun searchNotes(query: String): Flow<List<NoteEntity>> {
+        val terms = query.split(Regex("\\s+"))
+            .map { it.replace(Regex("[^\\p{L}\\p{N}]"), "") }
+            .filter { it.isNotEmpty() }
+        if (terms.isEmpty()) return flowOf(emptyList())
+        return noteDao.search(terms.joinToString(" AND ") { "\"$it\"*" })
+    }
 
     fun secretNotes(): Flow<List<NoteEntity>> = noteDao.observeSecret()
 

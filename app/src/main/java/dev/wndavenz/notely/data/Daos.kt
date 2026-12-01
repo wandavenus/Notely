@@ -1,8 +1,8 @@
 package dev.wndavenz.notely.data
 
-import androidx.room.Dao
-import androidx.room.Insert
-import androidx.room.Query
+import androidx.room3.Dao
+import androidx.room3.Insert
+import androidx.room3.Query
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -50,9 +50,14 @@ interface NoteDao {
     @Query("SELECT COUNT(*) FROM notes WHERE deletedAt IS NOT NULL AND secret = 0")
     fun observeTrashCount(): Flow<Int>
 
+    // Pencarian teks penuh FTS5: :query sudah berbentuk ekspresi MATCH
+    // (tiap kata diberi akhiran * agar cocok sebagai awalan kata).
     @Query(
-        "SELECT * FROM notes WHERE deletedAt IS NULL AND secret = 0 AND body LIKE '%' || :query || '%' " +
-            "ORDER BY pinned DESC, updatedAt DESC",
+        "SELECT notes.* FROM notes " +
+            "JOIN notes_fts ON notes.id = notes_fts.rowid " +
+            "WHERE notes_fts MATCH :query " +
+            "AND notes.deletedAt IS NULL AND notes.secret = 0 " +
+            "ORDER BY notes.pinned DESC, notes.updatedAt DESC",
     )
     fun search(query: String): Flow<List<NoteEntity>>
 
