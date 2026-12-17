@@ -9,14 +9,14 @@ plugins {
 android {
     namespace = "dev.wndavenz.notely"
     compileSdk = 37
-    compileSdkMinor = 1
+    compileSdkMinor = 2
 
     defaultConfig {
         applicationId = "dev.wndavenz.notely"
         minSdk = 29
         targetSdk = 37
-        versionCode = 33
-        versionName = "1.5.3"
+        versionCode = 34
+        versionName = "1.5.4"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
